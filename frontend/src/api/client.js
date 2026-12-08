@@ -6,7 +6,7 @@
  * without a token.
  */
 
-import { getAccessToken } from '../lib/supabase'
+import { getAccessToken } from '../lib/Supabase'
 import {
   MEDICINES,
   HISTORY_DATA,
@@ -79,30 +79,100 @@ function normalizeSymptoms(data) {
   const raw = data?.matches || data?.results || []
   return {
     results: raw.map(m => ({
-      name:        m.name       || m.medicine || '',
-      confidence:  m.confidence ?? 0,
-      treats:      m.treats      || [],
-      sideEffects: m.sideEffects || m.side_effects || [],
-      warnings:    m.warnings    || [],
+      name:         m.name       || m.medicine || '',
+      confidence:   m.confidence ?? 0,
+      forCondition: (m.for_conditions || (m.for_condition ? [m.for_condition] : [])).join(' and ') || null,
+      lowSignal:    Boolean(m.low_signal),
+      rxOnly:       Boolean(m.requires_prescription),
+      treats:       m.treats      || [],
+      sideEffects:  m.sideEffects || m.side_effects || [],
+      warnings:     m.warnings    || [],
     })),
+    // Conditions the backend recognised, e.g. [{name: 'fever', probability: 0.82}]
+    conditions: (data?.conditions || [])
+      .filter(c => c.condition && c.condition !== 'other')
+      .map(c => ({ name: c.condition, probability: c.probability })),
+    // Set when the backend deliberately suggests nothing ("see a doctor")
+    note: data?.note || null,
+    // Set for emergency symptoms (chest pain, trouble breathing, ...):
+    // { flag: 'chest_pain', message: 'Please get medical help now: call 112 ...' }
+    urgent: data?.urgent || null,
+    // Older backends (before symptom model v2) send no `conditions` and always
+    // return their top 3, including near-zero filler. Symptoms.jsx filters those.
+    legacy: !Array.isArray(data?.conditions),
   }
 }
 
 function normalizeScan(data) {
+  const sideEffects = data.side_effects || data.sideEffects || []
   return {
-    name:     data.name          || data.medicine_name || null,
-    expiry:   data.expiry        || null,
-    status:   data.status        || data.expiry_status || 'unknown',
-    treats:   data.treats        || [],
-    warnings: data.warnings      || [],
-    ocr_text: data.ocr_text      || data.raw_text      || null,
+    // Show the brand printed on the strip ("Combiflam") when that is what
+    // matched; the ingredients line underneath says what's in it.
+    name:         (data.match_method === 'brand_name' && data.matched_text)
+                    || data.name || data.medicine_name || null,
+    // "ocr_fallback" = the backend only guessed from the biggest text on the label
+    guessed:      data.match_method === 'ocr_fallback',
+    recognized:   data.recognized !== false && Boolean(data.name || data.medicine_name),
+    ingredients:  data.ingredients   || [],
+    expiry:       data.expiry        || null,
+    days:         typeof data.days_until_expiry === 'number' ? data.days_until_expiry : null,
+    manufactured: data.manufactured  || null,
+    status:       data.status        || data.expiry_status || 'unknown',
+    treats:       data.treats        || [],
+    sideEffects,
+    warnings:     data.warnings      || [],
+    minAge:       data.min_age       ?? null,
+    rxOnly:       Boolean(data.requires_prescription),
+    ocr_text:     data.ocr_text      || data.raw_text      || null,
+  }
+}
+
+function normalizeCheck(data) {
+  const details = Array.isArray(data?.interaction_details) ? data.interaction_details : null
+  // New backend: structured rows. Old backend: plain strings in `interactions`.
+  const issues = details
+    ? details.map(d => ({
+        type: d.type === 'duplicate_ingredient' ? 'Duplicate ingredient' : 'Interaction',
+        text: d.type === 'duplicate_ingredient' || !d.with ? (d.reason || '') : `With ${d.with}: ${d.reason || ''}`,
+      }))
+    : (data?.interactions || []).map(t => ({ type: 'Interaction', text: String(t) }))
+  return {
+    medicine:     data?.medicine || '',
+    recognized:   data?.recognized !== false,
+    resolvedAs:   data?.resolved_as || null,
+    safe:         data?.safe ?? null,
+    issues,
+    warnings:     data?.warnings || [],
+    sideEffects:  data?.side_effects || [],
+    unrecognized: data?.unrecognized_other_medicines || [],
+    minAge:       data?.min_age ?? null,
+    rxOnly:       Boolean(data?.requires_prescription),
+  }
+}
+
+function asList(v) {
+  if (Array.isArray(v)) return v
+  if (typeof v === 'string' && v.trim()) return v.split(',').map(x => x.trim()).filter(Boolean)
+  return []
+}
+
+function normalizeMedicine(m) {
+  const brands = asList(m.brands)
+  return {
+    name:         m.name || '',
+    brands:       brands.length ? brands : asList(m.aka),
+    treats:       asList(m.treats),
+    sideEffects:  asList(m.side_effects || m.sideEffects),
+    warnings:     asList(m.warnings),
+    interactions: asList(m.interactions),
+    minAge:       m.min_age ?? m.minAge ?? null,
+    rxOnly:       Boolean(m.requires_prescription),
   }
 }
 
 function normalizeMedicines(data) {
-  if (Array.isArray(data))            return data
-  if (Array.isArray(data?.medicines)) return data.medicines
-  return []
+  const list = Array.isArray(data) ? data : Array.isArray(data?.medicines) ? data.medicines : []
+  return list.map(normalizeMedicine).filter(m => m.name)
 }
 
 function normalizeHistory(data) {
@@ -126,6 +196,8 @@ function normalizeHistory(data) {
 // Public API
 // ---------------------------------------------------------------------------
 
+let medicinesPromise = null
+
 const api = {
   async getSymptoms(text) {
     const data = await request('POST', '/symptoms', { text })
@@ -138,12 +210,21 @@ const api = {
   },
 
   async check(medicine, age, otherMedicines = []) {
-    return request('POST', '/check', { medicine, age, other_medicines: otherMedicines })
+    const data = await request('POST', '/check', { medicine, age, other_medicines: otherMedicines })
+    return normalizeCheck(data)
   },
 
   async getMedicines() {
     const data = await request('GET', '/medicines')
     return normalizeMedicines(data)
+  },
+
+  /** Same list, fetched once per page load (used for brand names and autocomplete). */
+  getMedicinesCached() {
+    if (!medicinesPromise) {
+      medicinesPromise = api.getMedicines().catch(err => { medicinesPromise = null; throw err })
+    }
+    return medicinesPromise
   },
 
   async getHistory() {

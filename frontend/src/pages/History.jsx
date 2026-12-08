@@ -1,165 +1,122 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Card, Badge, Btn, Spinner } from '../components/UI';
-import api from '../api/client';
-import s from './History.module.css';
+import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import api from '../api/client'
+import Icon from '../components/icons'
+import { EmptyState, LoadingState, ErrorAlert, StatusBadge, displayName, describeError } from '../components/UI'
+import { formatExpiry, statusFor } from '../lib/expiry'
+import { AccountRow } from '../components/Nav'
+import s from './History.module.css'
 
-const dateFmt = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-const formatTs = ts => {
-  if (!ts) return '';
-  const d = new Date(ts);
-  return isNaN(d) ? '' : dateFmt.format(d);
-};
+const dateFmt = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 
-const statusVariant = { expired: 'danger', expiring_soon: 'warning', valid: 'success', unknown: 'neutral' };
-const statusLabel   = { expired: 'EXPIRED', expiring_soon: 'EXPIRING SOON', valid: 'VALID', unknown: 'UNKNOWN' };
-
-function ClipboardIcon() {
-  return (
-    <svg className={s.entryQueryIcon} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
-      <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
-    </svg>
-  );
+function when(ts) {
+  if (!ts) return ''
+  const d = new Date(ts)
+  if (isNaN(d)) return ''
+  const mins = Math.round((Date.now() - d) / 60000)
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins} min ago`
+  const hrs = Math.round(mins / 60)
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? '' : 's'} ago`
+  return dateFmt.format(d)
 }
 
-export default function History() {
-  const navigate = useNavigate();
-  const [history,   setHistory]   = useState({ symptom_checks: [], scans: [] });
-  const [loading,   setLoading]   = useState(true);
-  const [error,     setError]     = useState('');
-  const [activeTab, setActiveTab] = useState('symptoms');
+export default function History({ session }) {
+  const navigate = useNavigate()
+  const [tab, setTab] = useState('symptoms')
+  const [data, setData] = useState({ symptom_checks: [], scans: [] })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
 
-  useEffect(() => {
-    // api.getHistory() normalizes created_at -> timestamp and expiry_status -> status
+  function load() {
+    setLoading(true); setError(null)
     api.getHistory()
-      .then(d => setHistory({
-        symptom_checks: d.symptom_checks || [],
-        scans:          d.scans          || [],
-      }))
-      .catch(err => setError(err.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const checks       = history.symptom_checks;
-  const scans        = history.scans;
-  const totalEntries = checks.length + scans.length;
-
-  if (loading) {
-    return <div className={s.center}><Spinner size={28} /></div>;
+      .then(d => setData({ symptom_checks: d.symptom_checks || [], scans: d.scans || [] }))
+      .catch(err => setError(describeError(err, "Your history will appear when you're back online.")))
+      .finally(() => setLoading(false))
   }
+  useEffect(load, [])
 
-  if (error && !checks.length && !scans.length) {
-    return (
-      <div className={s.center}>
-        <p className={s.errorText}>{error}</p>
-        <Btn variant="outline" size="sm" onClick={() => window.location.reload()}>Retry</Btn>
-      </div>
-    );
-  }
+  const checks = data.symptom_checks
+  const scans = data.scans
+  const onSym = tab === 'symptoms'
+  const list = onSym ? checks : scans
+  const tabs = [
+    { key: 'symptoms', label: 'Symptom checks', count: checks.length },
+    { key: 'scans',    label: 'Scans',          count: scans.length },
+  ]
 
   return (
     <div className={s.page}>
-      <div className={s.header}>
-        <h1 className={s.title}>History</h1>
-        <p className={s.subtitle}>Last {totalEntries} {totalEntries === 1 ? 'entry' : 'entries'}</p>
+      <div role="tablist" className={s.tabs}>
+        {tabs.map(t => (
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
+                  className={`${s.tab} ${tab === t.key ? s.tabOn : ''}`} onClick={() => setTab(t.key)}>
+            {t.label}<span className={s.count}>{t.count}</span>
+          </button>
+        ))}
       </div>
 
-      <div className={s.tabBar}>
-        <button
-          className={`${s.tab} ${activeTab === 'symptoms' ? s.tabActive : ''}`}
-          onClick={() => setActiveTab('symptoms')}
-        >
-          Symptom Checks ({checks.length})
-        </button>
-        <button
-          className={`${s.tab} ${activeTab === 'scans' ? s.tabActive : ''}`}
-          onClick={() => setActiveTab('scans')}
-        >
-          Scans ({scans.length})
-        </button>
-      </div>
+      {loading && <LoadingState>Loading your history…</LoadingState>}
 
-      {activeTab === 'symptoms' && (
-        <>
-          {checks.length === 0 ? (
-            <div className={s.empty}>
-              <span className={s.emptyIcon}>🕐</span>
-              <p className={s.emptyText}>No symptom checks yet</p>
-              <Btn variant="outline" onClick={() => navigate('/symptoms')}>Check symptoms now</Btn>
-            </div>
-          ) : (
-            <div className={s.entries}>
-              {checks.map((entry, i) => (
-                <Card
-                  key={entry.id ?? i}
-                  className={s.entryCard}
-                  style={{ animationDelay: `${i * 50}ms` }}
-                >
-                  <div className={s.entryHeader}>
-                    <div>
-                      <div className={s.entryQuery}>
-                        <ClipboardIcon />
-                        {entry.query}
-                      </div>
-                      {entry.top_medicine && (
-                        <div className={s.entryRecommended}>
-                          <span className={s.entryRecommendedLabel}>Recommended:</span>
-                          <Badge variant="success">{entry.top_medicine}</Badge>
-                        </div>
-                      )}
-                    </div>
-                    <Btn variant="ghost" size="sm" onClick={() => navigate('/symptoms')}>
-                      Re-check →
-                    </Btn>
-                  </div>
-                  <div className={s.entryFooter}>
-                    <span className={s.entryTimestamp}>🕐 {formatTs(entry.timestamp)}</span>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </>
+      {!loading && error && <ErrorAlert title={error.title} onRetry={load}>{error.text}</ErrorAlert>}
+
+      {!loading && !error && list.length === 0 && (
+        <EmptyState icon="history" tone="grey" title={onSym ? 'No symptom checks yet' : 'No scans yet'}
+          action={
+            <button type="button" className="btn btn-primary" style={{ marginTop: 6 }}
+                    onClick={() => navigate(onSym ? '/symptoms' : '/scan')}>
+              {onSym ? 'Check symptoms' : 'Scan a strip'}
+            </button>
+          }>
+          {onSym ? 'Your symptom checks will be saved here so you can revisit them.'
+                 : 'Scan a strip and its name and expiry will be saved here.'}
+        </EmptyState>
       )}
 
-      {activeTab === 'scans' && (
-        <>
-          {scans.length === 0 ? (
-            <div className={s.empty}>
-              <span className={s.emptyIcon}>🕐</span>
-              <p className={s.emptyText}>No scans yet</p>
-              <Btn variant="outline" onClick={() => navigate('/scan')}>Scan a medicine</Btn>
+      {!loading && !error && onSym && checks.length > 0 && (
+        <div className={s.list}>
+          {checks.map((h, i) => (
+            <div key={h.id ?? i} className={`card ${s.item} rise`} style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+              <span className="icon-tile tone-info" style={{ width: 38, height: 38 }}><Icon name="clipboard" size={19} /></span>
+              <div className={s.body}>
+                <div className={s.query}>{h.query}</div>
+                <div className={s.meta}>
+                  {h.top_medicine
+                    ? <span className={s.rec}>{displayName(h.top_medicine)}</span>
+                    : <span className={s.recNone}>Advised to see a doctor</span>}
+                  <span className={s.time}><Icon name="clock" size={13} stroke={2} />{when(h.timestamp)}</span>
+                </div>
+              </div>
+              <button type="button" className="btn btn-ghost-pri" onClick={() => navigate('/symptoms')}>
+                Re-check<Icon name="arrow" size={15} stroke={2.2} />
+              </button>
             </div>
-          ) : (
-            <div className={s.entries}>
-              {scans.map((entry, i) => {
-                const st = entry.status || 'unknown';
-                return (
-                  <Card
-                    key={entry.id ?? i}
-                    className={s.entryCard}
-                    style={{ animationDelay: `${i * 50}ms` }}
-                  >
-                    <div className={s.scanInfo}>
-                      <span className={`${s.scanName} ${!entry.medicine_name ? s.scanNameUnknown : ''}`}>
-                        {entry.medicine_name || 'Unknown'}
-                      </span>
-                      {entry.expiry && <span className={s.scanExpiry}>Expiry: {entry.expiry}</span>}
-                      <Badge variant={statusVariant[st] || 'neutral'}>
-                        {statusLabel[st] || st.toUpperCase()}
-                      </Badge>
-                    </div>
-                    <div className={s.scanFooter}>
-                      <span className={s.entryTimestamp}>🕐 {formatTs(entry.timestamp)}</span>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </>
+          ))}
+        </div>
       )}
+
+      {!loading && !error && !onSym && scans.length > 0 && (
+        <div className={s.list}>
+          {scans.map((h, i) => (
+            <div key={h.id ?? i} className={`card ${s.item} rise`} style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+              <span className="icon-tile tone-acc" style={{ width: 38, height: 38 }}><Icon name="scan" size={19} /></span>
+              <div className={s.body}>
+                <div className={h.medicine_name ? s.name : `${s.name} ${s.nameMuted}`}>
+                  {h.medicine_name ? displayName(h.medicine_name) : 'Unknown'}
+                </div>
+                <div className={s.sub}>
+                  Expiry: {h.expiry ? formatExpiry(h.expiry, true) : 'Not found'} · {when(h.timestamp)}
+                </div>
+              </div>
+              <StatusBadge status={statusFor(h.status, h.expiry)} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* On phones there is no sidebar, so sign-out lives here */}
+      <div className={s.mobileOnly}><AccountRow session={session} /></div>
     </div>
-  );
+  )
 }

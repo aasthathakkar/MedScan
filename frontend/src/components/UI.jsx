@@ -1,80 +1,110 @@
-import s from './UI.module.css';
+/**
+ * Small building blocks shared by every page. Styles live in src/index.css
+ * (global design-system classes) and UI.module.css.
+ */
 
-export function Card({ children, className = '', ...props }) {
+import Icon from './icons'
+import s from './UI.module.css'
+
+export function Logo({ size = 36 }) {
   return (
-    <div className={`${s.card} ${className}`} {...props}>
-      {children}
-    </div>
-  );
-}
-
-const badgeVariants = {
-  neutral: s.badgeNeutral,
-  success: s.badgeSuccess,
-  warning: s.badgeWarning,
-  danger: s.badgeDanger,
-  info: s.badgeInfo,
-};
-
-export function Badge({ children, variant = 'neutral', className = '' }) {
-  return (
-    <span className={`${s.badge} ${badgeVariants[variant] || ''} ${className}`}>
-      {children}
+    <span className={s.logo} style={{ width: size, height: size }}>
+      <Icon name="logo" size={Math.round(size * 0.56)} stroke={2} />
     </span>
-  );
+  )
 }
 
-const btnVariants = {
-  primary: s.btnPrimary,
-  outline: s.btnOutline,
-  ghost: s.btnGhost,
-  danger: s.btnDanger,
-};
-
-const btnSizes = {
-  sm: s.btnSm,
-  md: s.btnMd,
-  lg: s.btnLg,
-};
-
-export function Btn({ children, variant = 'primary', size = 'md', className = '', disabled, ...props }) {
-  return (
-    <button
-      className={`${s.btn} ${btnVariants[variant] || ''} ${btnSizes[size] || ''} ${className}`}
-      disabled={disabled}
-      {...props}
-    >
-      {children}
-    </button>
-  );
+export function Spinner({ small = false }) {
+  return <span className={`spinner ${small ? 'spinner-sm' : ''}`} role="status" aria-label="Loading" />
 }
 
-export function Spinner({ size = 20, color = '#116A5E' }) {
+export function EmptyState({ icon, tone = 'pri', title, children, action }) {
   return (
-    <svg className={s.spinner} width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <circle
-        cx="12" cy="12" r="10"
-        stroke={color}
-        strokeWidth="3"
-        strokeDasharray="31.4 31.4"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+    <div className="state-box">
+      <span className={`icon-tile tone-${tone}`}><Icon name={icon} size={28} /></span>
+      <div className="state-title">{title}</div>
+      {children && <div className="state-sub">{children}</div>}
+      {action}
+    </div>
+  )
+}
+
+export function LoadingState({ children }) {
+  return (
+    <div className="state-box state-loading">
+      <Spinner />
+      <div className="display" style={{ fontWeight: 600 }}>{children}</div>
+    </div>
+  )
+}
+
+export function ErrorAlert({ title = "Couldn't reach the server", children, onRetry }) {
+  return (
+    <div role="alert" className="alert-error">
+      <span className="alert-error-icon"><Icon name="offline" size={20} stroke={2.2} /></span>
+      <div style={{ flex: 1 }}>
+        <div className="alert-error-title">{title}</div>
+        <div className="alert-error-text">{children}</div>
+        {onRetry && <button type="button" className="btn btn-danger" onClick={onRetry}>Try again</button>}
+      </div>
+    </div>
+  )
+}
+
+export function WarnList({ items }) {
+  if (!items?.length) return null
+  return (
+    <div className={s.stack6}>
+      {items.map((w, i) => (
+        <div key={i} className="warn-row"><Icon name="warning" size={15} stroke={2.2} />{w}</div>
+      ))}
+    </div>
+  )
+}
+
+export function TagGroup({ label, items, variant = '', large = false }) {
+  if (!items?.length) return null
+  return (
+    <div className={s.stack6}>
+      {label && <span className="caps">{label}</span>}
+      <div className="tags">
+        {items.map(t => <span key={t} className={`tag ${variant} ${large ? 'tag-lg' : ''}`}>{t}</span>)}
+      </div>
+    </div>
+  )
+}
+
+const TONES = { valid: 'ok', expiring_soon: 'warn', expired: 'bad', unknown: 'grey' }
+const LABELS = { valid: 'Valid', expiring_soon: 'Expiring soon', expired: 'Expired', unknown: 'Unknown' }
+
+/** Expiry status pill: valid / expiring_soon / expired / unknown. */
+export function StatusBadge({ status }) {
+  const key = LABELS[status] ? status : 'unknown'
+  return <span className="status" data-tone={TONES[key]}>{LABELS[key]}</span>
 }
 
 export function Disclaimer() {
   return (
     <div className={s.disclaimer}>
-      <span className={s.disclaimerChip}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 9v4M12 17h.01" />
-          <path d="M10.3 3.8 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0z" />
-        </svg>
-      </span>
-      <p className={s.disclaimerText}>
-        Educational prototype, not medical advice. Always consult a doctor or pharmacist.
-      </p>
+      <Icon name="warning" size={20} stroke={2} />
+      <div>
+        <strong>MedScan is for information only.</strong> It doesn't diagnose or prescribe. Check with a
+        doctor or pharmacist before starting, stopping or combining medicines.
+      </div>
     </div>
-  );
+  )
+}
+
+/** "paracetamol" -> "Paracetamol", "ors" -> "ORS", "vitamin c" -> "Vitamin C" */
+export function displayName(name) {
+  if (!name) return ''
+  if (name.toLowerCase() === 'ors') return 'ORS'
+  return name.replace(/\b\w/g, c => c.toUpperCase())
+}
+
+/** Turns a failed request into a title + sentence for <ErrorAlert>. */
+export function describeError(err, fallback) {
+  const offline = err instanceof TypeError || /failed to fetch|network/i.test(err?.message || '')
+  if (offline) return { title: "Couldn't reach the server", text: fallback }
+  return { title: 'Something went wrong', text: err?.message || fallback }
 }

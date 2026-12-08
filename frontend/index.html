@@ -4,8 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="MedScan — Check symptoms, scan expiry dates, and verify medicine safety. A medicine advisor for Indian users." />
-<link rel="icon" type="image/svg+xml" href="/medscan.svg" />
+    <link rel="icon" type="image/svg+xml" href="/medscan.svg" />
     <title>MedScan — Medicine Advisor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      // Set the theme before the page paints, so there is no flash of the
+      // wrong colours. Same logic as src/lib/theme.js.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('medscan-theme'); } catch (e) {}
+        if (t !== 'dark' && t !== 'light') {
+          t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

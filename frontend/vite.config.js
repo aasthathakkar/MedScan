@@ -8,4 +8,9 @@ export default defineConfig({
       localsConvention: 'camelCase',
     },
   },
+  build: {
+    // three.js (the 3D hero) is ~750 kB and is loaded only on the Home page,
+    // in its own file, so the usual 500 kB warning doesn't apply.
+    chunkSizeWarningLimit: 900,
+  },
 });

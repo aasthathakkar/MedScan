@@ -1,183 +1,234 @@
-import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Card, Badge, Btn, Spinner, Disclaimer } from '../components/UI';
-import api from '../api/client';
-import s from './Symptoms.module.css';
+import { useState, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import api from '../api/client'
+import Icon from '../components/icons'
+import { EmptyState, LoadingState, ErrorAlert, WarnList, TagGroup, Disclaimer, displayName, describeError } from '../components/UI'
+import { useMedicineIndex } from '../lib/useMedicines'
+import s from './Symptoms.module.css'
 
-const MAX_CHARS = 500;
-const QUICK_SYMPTOMS = ['Fever', 'Headache', 'Cough', 'Stomach pain', 'Acidity', 'Allergy', 'Back pain', 'Nausea'];
+const MAX_CHARS = 300
+const QUICK = ['Fever', 'Headache', 'Body ache', 'Sneezing', 'Acidity', 'Nausea', 'Loose motions', 'Cough', 'Sore throat']
 
 export default function Symptoms() {
-  const navigate = useNavigate();
-  const [query,   setQuery]   = useState('');
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error,   setError]   = useState('');
-  const [animate, setAnimate] = useState(false);
-  const textareaRef = useRef(null);
+  const navigate = useNavigate()
+  const { byName } = useMedicineIndex()
+  const [query, setQuery] = useState('')
+  const [view, setView] = useState('empty')       // empty | loading | error | results | note
+  const [results, setResults] = useState([])
+  const [conditions, setConditions] = useState([])
+  const [note, setNote] = useState(null)
+  const [urgent, setUrgent] = useState(null)
+  const [error, setError] = useState(null)
+  const textareaRef = useRef(null)
 
-  useEffect(() => {
-    if (results.length > 0) {
-      const t = setTimeout(() => setAnimate(true), 50);
-      return () => clearTimeout(t);
-    }
-    setAnimate(false);
-  }, [results]);
+  const has = sym => new RegExp(`\\b${sym}\\b`, 'i').test(query)
 
-  function toggleChip(symptom) {
-    if (query.toLowerCase().includes(symptom.toLowerCase())) {
-      setQuery(prev =>
-        prev
-          .replace(new RegExp(symptom + ',?\\s*', 'gi'), '')
-          .replace(/,\s*$/, '')
-          .trim()
-      );
+  function toggleChip(sym) {
+    if (has(sym)) {
+      setQuery(prev => prev.replace(new RegExp(`${sym},?\\s*`, 'gi'), '').replace(/,\s*$/, '').trim())
     } else {
       setQuery(prev => {
-        const t = prev.trim();
-        if (!t) return symptom;
-        return t + (t.endsWith(',') ? ' ' : ', ') + symptom;
-      });
+        const t = prev.trim()
+        const next = !t ? sym : t + (t.endsWith(',') ? ' ' : ', ') + sym.toLowerCase()
+        return next.slice(0, MAX_CHARS)
+      })
     }
-    textareaRef.current?.focus();
+    textareaRef.current?.focus()
   }
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    if (!query.trim() || loading) return;
-    setLoading(true);
-    setError('');
-    setResults([]);
-    setAnimate(false);
+  async function run(e) {
+    e?.preventDefault()
+    if (!query.trim() || view === 'loading') return
+    setView('loading')
+    setError(null)
     try {
-      // api.getSymptoms normalizes backend {matches:[{medicine,...}]}
-      // into {results:[{name,...}]} so this always works
-      const data = await api.getSymptoms(query.trim());
-      // The model always returns its top-3, so for vague input the 2nd/3rd can be
-      // near-zero "filler". Drop anything under 8%, but keep at least the top match
-      // so the user never lands on an empty results panel.
-      const all = data.results || [];
-      const filtered = all.filter(m => (m.confidence ?? 0) >= 0.08);
-      setResults(filtered.length ? filtered : all.slice(0, 1));
+      // The backend only returns medicines it is confident about. When it
+      // returns none, `note` explains why (e.g. "see a doctor" for chest pain),
+      // and that message is shown instead of an empty panel.
+      const data = await api.getSymptoms(query.trim())
+      let list = data.results || []
+      if (data.legacy) {
+        // Older backend: drop near-zero filler (<8%) but keep the top match.
+        const confident = list.filter(m => (m.confidence ?? 0) >= 0.08)
+        list = confident.length ? confident : list.slice(0, 1)
+      }
+      setResults(list)
+      setConditions(data.conditions || [])
+      setNote(data.note || (list.length ? null
+        : "MedScan couldn't match these symptoms to a medicine. Please speak to a doctor or pharmacist."))
+      setUrgent(data.urgent)
+      setView(data.urgent ? 'urgent' : list.length ? 'results' : 'note')
     } catch (err) {
-      setError(err.message || 'Something went wrong. Please try again.');
-    } finally {
-      setLoading(false);
+      setError(describeError(err, 'Check your connection and try again. What you typed is still here.'))
+      setView('error')
     }
   }
 
   return (
-    <div className={s.page}>
-      <div className={s.columns}>
-        <Card className={s.inputPanel}>
-          <div className={s.panelHeader}>
-            <h1 className={s.panelTitle}>Symptom Checker</h1>
-            <Badge variant="info">AI-powered</Badge>
-          </div>
-          <form onSubmit={handleSubmit}>
-            <div className={s.textareaWrap}>
-              <textarea
-                ref={textareaRef}
-                className={s.textarea}
-                placeholder="Describe your symptoms… e.g. fever, headache and body ache since yesterday"
-                value={query}
-                onChange={e => setQuery(e.target.value.slice(0, MAX_CHARS))}
-                maxLength={MAX_CHARS}
-              />
-            </div>
-            <div className={s.charCounter}>{query.length} / {MAX_CHARS}</div>
-            <div className={s.chipsLabel}>Quick add:</div>
-            <div className={s.chips}>
-              {QUICK_SYMPTOMS.map(sym => (
-                <button
-                  key={sym}
-                  type="button"
-                  className={`${s.chip} ${query.toLowerCase().includes(sym.toLowerCase()) ? s.chipActive : ''}`}
-                  onClick={() => toggleChip(sym)}
-                >
-                  {sym}
-                </button>
-              ))}
-            </div>
-            <Btn
-              variant="primary"
-              size="lg"
-              className={s.submitBtn}
-              disabled={!query.trim() || loading}
-              type="submit"
-            >
-              {loading ? <><Spinner size={18} color="#fff" /> Searching…</> : 'Find medicines →'}
-            </Btn>
-          </form>
-        </Card>
-
-        <div className={s.resultsPanel}>
-          {error && <div className={s.errorBox}>{error}</div>}
-
-          {results.length === 0 && !loading && !error && (
-            <div className={s.emptyState}>
-              <div className={s.emptyEmoji}>💊</div>
-              <div className={s.emptyTitle}>Enter your symptoms to get started</div>
-              <div className={s.emptySub}>
-                MedScan will suggest the most effective treatments based on your description.
-              </div>
-            </div>
-          )}
-
-          {results.length > 0 && (
-            <>
-              <div className={s.resultsHeader}>
-                <h2 className={s.resultsTitle}>Suggested medicines</h2>
-                <Badge variant="neutral">{results.length}</Badge>
-              </div>
-
-              {results.map((med, idx) => (
-                <Card key={idx} className={s.resultCard}>
-                  <div className={s.medName}>{med.name}</div>
-                  <div className={s.barWrap}>
-                    <div className={s.barTrack}>
-                      <div
-                        className={s.barFill}
-                        style={{ width: animate ? `${Math.round((med.confidence ?? 0) * 100)}%` : '0%' }}
-                      />
-                    </div>
-                    <span className={s.barLabel}>{Math.round((med.confidence ?? 0) * 100)}% match</span>
-                  </div>
-                  {med.treats?.length > 0 && (
-                    <div className={s.tagRow}>
-                      <span className={s.tagLabel}>Treats:</span>
-                      {med.treats.map(t => <span key={t} className={s.tagPillTeal}>{t}</span>)}
-                    </div>
-                  )}
-                  {med.sideEffects?.length > 0 && (
-                    <div className={s.tagRow}>
-                      <span className={s.tagLabel}>Side effects:</span>
-                      {med.sideEffects.map(se => <span key={se} className={s.tagPillGray}>{se}</span>)}
-                    </div>
-                  )}
-                  {med.warnings?.length > 0 && (
-                    <div style={{ marginTop: 'var(--space-sm)' }}>
-                      {med.warnings.map((w, wi) => (
-                        <div key={wi} className={s.warningLine}>⚠ {w}</div>
-                      ))}
-                    </div>
-                  )}
-                  <div className={s.cardFooter}>
-                    <Btn
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => navigate('/check', { state: { medicine: med.name } })}
-                    >
-                      Safety check →
-                    </Btn>
-                  </div>
-                </Card>
-              ))}
-              <Disclaimer />
-            </>
-          )}
+    <div className={s.layout}>
+      <form className={`card ${s.panel}`} onSubmit={run}>
+        <label htmlFor="ms-sym" className={s.label}>How are you feeling?</label>
+        <div className={s.textWrap}>
+          <textarea
+            id="ms-sym"
+            ref={textareaRef}
+            rows={5}
+            maxLength={MAX_CHARS}
+            className={s.textarea}
+            placeholder="e.g. Fever and headache since yesterday (English or Hinglish)"
+            value={query}
+            onChange={e => setQuery(e.target.value.slice(0, MAX_CHARS))}
+            onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) run(e) }}
+          />
+          <span className={s.counter}>{query.length}/{MAX_CHARS}</span>
         </div>
+        <div className={s.quick}>
+          <span className="caps">Quick add</span>
+          <div className={s.chips}>
+            {QUICK.map(sym => (
+              <button key={sym} type="button" aria-pressed={has(sym)}
+                      className={`${s.chip} ${has(sym) ? s.chipOn : ''}`} onClick={() => toggleChip(sym)}>
+                {sym}
+              </button>
+            ))}
+          </div>
+        </div>
+        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={!query.trim() || view === 'loading'}>
+          Find medicines<Icon name="arrow" size={18} stroke={2.2} />
+        </button>
+        <p className={s.hint}>Shows medicines commonly used for these symptoms. It isn't a diagnosis.</p>
+      </form>
+
+      <div className={s.results} aria-live="polite">
+        {view === 'empty' && (
+          <EmptyState icon="symptoms" tone="info" title="Describe how you feel">
+            Type your symptoms or tap the quick-add chips. We'll show medicines commonly used for them.
+          </EmptyState>
+        )}
+
+        {view === 'loading' && <LoadingState>Matching your symptoms…</LoadingState>}
+
+        {view === 'error' && <ErrorAlert title={error.title} onRetry={run}>{error.text}</ErrorAlert>}
+
+        {view === 'note' && (
+          <div className={`${s.advice} rise`} role="status">
+            <span className={s.adviceIcon}><Icon name="doctor" size={24} /></span>
+            <div>
+              <div className={s.adviceTitle}>Please see a doctor or pharmacist</div>
+              <p className={s.adviceText}>{note}</p>
+            </div>
+          </div>
+        )}
+
+        {view === 'urgent' && urgent && <UrgentCard urgent={urgent} />}
+
+        {view === 'results' && (
+          <>
+            <div className={s.resultsHead}>
+              <h2 className={s.resultsTitle}>Commonly used for your symptoms</h2>
+              <span className={s.resultsCount}>
+                {results.length === 1 ? 'Top match' : `Top ${results.length} matches`}
+              </span>
+            </div>
+
+            {conditions.length > 0 && (
+              <div className={s.conditions}>
+                <span className={s.condLabel}>Looks like</span>
+                {conditions.map(c => (
+                  <span key={c.name} className={s.condPill}>
+                    {displayName(c.name)}<span className={s.condPct}>{Math.round(c.probability * 100)}%</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {results.some(m => m.lowSignal) && (
+              <div className={s.weak}>
+                <Icon name="info" size={16} />Weak match. Try describing your symptoms in a bit more detail.
+              </div>
+            )}
+
+            {results.map((med, i) => {
+              const conf = Math.round((med.confidence ?? 0) * 100)
+              const info = byName.get(med.name.toLowerCase())
+              const brands = info?.brands?.filter(b => !b.includes('(')).slice(0, 4).map(displayName) || []
+              return (
+                <article key={med.name + i} className={`card ${s.result} rise`} style={{ animationDelay: `${i * 70}ms` }}>
+                  <div className={s.resultHead}>
+                    <span className={s.rank}>{i + 1}</span>
+                    <div className={s.resultName}>
+                      <div className={s.nameRow}>
+                        <span className={s.medName}>{displayName(med.name)}</span>
+                        {med.rxOnly && <span className="badge badge-rx">Rx only</span>}
+                      </div>
+                      {(brands.length > 0 || med.forCondition) && (
+                        <div className={s.brands}>
+                          {brands.join(', ')}
+                          {med.forCondition && <>{brands.length ? ' · ' : ''}for {med.forCondition}</>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className={s.matchRow}><span>Match</span><strong>{conf}%</strong></div>
+                    <div className={s.bar} role="progressbar" aria-valuenow={conf} aria-valuemin={0} aria-valuemax={100} aria-label="Match">
+                      <div className={s.barFill} style={{ '--w': `${conf}%`, animationDelay: `${120 + i * 70}ms` }} />
+                    </div>
+                  </div>
+
+                  <TagGroup label="Treats" items={med.treats} variant="tag-pri" />
+                  <TagGroup label="Side effects" items={med.sideEffects} />
+                  <WarnList items={med.warnings} />
+
+                  <div className={s.actions}>
+                    <button type="button" className="btn btn-ghost"
+                            onClick={() => navigate('/medicines', { state: { medicine: med.name } })}>
+                      Details
+                    </button>
+                    <button type="button" className="btn btn-outline"
+                            onClick={() => navigate('/check', { state: { medicine: displayName(med.name) } })}>
+                      Safety check<Icon name="arrow" size={15} stroke={2.2} />
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+            <Disclaimer />
+          </>
+        )}
       </div>
     </div>
-  );
+  )
+}
+
+const SEE_DOCTOR_FLAGS = ['infant_fever', 'very_high_fever', 'breathless']
+
+/** Emergency answer: red card, plain message, numbers you can tap to call. */
+function UrgentCard({ urgent }) {
+  const selfHarm = urgent.flag === 'self_harm'
+  const today = SEE_DOCTOR_FLAGS.includes(urgent.flag)
+  const title = selfHarm ? 'Please talk to someone now'
+    : today ? 'Please see a doctor today'
+    : 'Get medical help now'
+  const calls = selfHarm
+    ? [['14416', 'Call Tele-MANAS 14416'], ['112', 'Call 112']]
+    : today ? [] : [['112', 'Call 112'], ['108', 'Ambulance 108']]
+  return (
+    <div className={`${today ? s.advice : s.urgent} rise`} role="alert">
+      <span className={today ? s.adviceIcon : s.urgentIcon}><Icon name={today ? 'doctor' : 'alert'} size={24} stroke={2} /></span>
+      <div>
+        <div className={today ? s.adviceTitle : s.urgentTitle}>{title}</div>
+        <p className={s.adviceText}>{urgent.message}</p>
+        {calls.length > 0 && (
+          <div className={s.calls}>
+            {calls.map(([num, label]) => (
+              <a key={num} href={`tel:${num}`} className={`btn ${num === calls[0][0] ? s.callMain : s.callAlt}`}>{label}</a>
+            ))}
+          </div>
+        )}
+        <p className={s.urgentFoot}>MedScan doesn't suggest medicines for these symptoms.</p>
+      </div>
+    </div>
+  )
 }

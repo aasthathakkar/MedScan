@@ -1,20 +1,67 @@
-/* Logged-in layout: offset content from fixed sidebar */
-.main {
-  margin-left: var(--sidebar-width);
-  padding: var(--space-xl) var(--space-xl);
-  min-height: 100vh;
-  box-sizing: border-box;
+/* Signed-in layout: sidebar | (header / scrolling content / phone tab bar) */
+.app {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--bg);
+  overflow: hidden;
+}
+.column { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 84px 16px 32px;   /* room on the right for the pull cord */
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line-2);
+  position: relative;
+  z-index: 5;
+}
+.headLeft { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.headRight { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.title { font-size: 22px; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { font-size: 13px; color: var(--muted); }
+.advice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--warn-tint);
+  color: var(--warn-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-/* Auth pages: full width, no sidebar offset */
-.mainFull {
-  width: 100%;
-  min-height: 100vh;
+.scroller { flex: 1; overflow-y: auto; overflow-x: hidden; }
+.content { max-width: 1120px; margin: 0 auto; padding: 28px 32px 48px; }
+
+@media (max-width: 759px) {
+  .header { padding: 12px 52px 12px 16px; }
+  .title { font-size: 18px; }
+  .content { padding: 16px 16px 28px; }
+}
+@media (max-width: 400px) {
+  .advice { padding: 0 8px; font-size: 11.5px; }
 }
 
-@media (max-width: 768px) {
-  .main {
-    margin-left: 0;
-    padding: var(--space-lg) var(--space-md);
-  }
+/* "Supabase settings missing" screen */
+.setup { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px 16px; }
+.setupCard { max-width: 580px; padding: 32px; display: flex; flex-direction: column; gap: 14px; line-height: 1.6; }
+.setupCard h1 { font-size: 24px; }
+.setupCard pre {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-x: auto;
+  font-size: 13px;
+  margin: 0;
 }
+.setupCard code { font-size: 13px; }
