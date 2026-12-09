@@ -1,0 +1,140 @@
+query,conditions
+i have fever since yesterday,fever
+high temperature and shivering,fever
+my body is hot and i feel weak,fever
+temp is 101,fever
+feverish feeling at night,fever
+bukhar hai,fever
+mild fever and tiredness,fever
+child has high fever,fever
+chills and fever,fever
+running a temperature,fever
+my head is pounding,headache
+bad headache since morning,headache
+sir dard ho raha hai,headache
+throbbing pain in my temples,headache
+migraine attack,headache
+headache after working on laptop,headache
+splitting headache,headache
+head hurts,headache
+pain behind my eyes and forehead,headache
+tension headache,headache
+my whole body is aching,pain
+back pain after lifting,pain
+lower back hurts,pain
+knee joint pain,pain
+toothache,pain
+tooth pain at night,pain
+period cramps,pain
+painful periods,pain
+muscle soreness after gym,pain
+neck pain and stiffness,pain
+sprained ankle swelling,pain
+shoulder pain,pain
+badan dard,pain
+body pain and weakness,pain|fever
+leg pain,pain
+sneezing a lot,allergy|cold
+runny nose and itchy eyes,allergy
+dust allergy,allergy
+hay fever,allergy
+itchy skin rash,allergy
+hives on arms,allergy
+watery eyes and sneezing in the morning,allergy|cold
+allergic to pollen,allergy
+skin itching all over,allergy
+nose keeps running,allergy|cold
+acidity,acidity
+burning in chest after eating,acidity
+heartburn,acidity
+sour burps,acidity
+acid reflux at night,acidity
+stomach burning,acidity
+gas and acidity,acidity
+indigestion after spicy food,acidity
+seene mein jalan,acidity
+acidic feeling in throat,acidity
+loose motions,diarrhea
+diarrhea since morning,diarrhea
+watery stools,diarrhea
+dast ho rahe hai,diarrhea
+upset stomach with frequent toilet,diarrhea
+stomach upset and loose motion,diarrhea
+food poisoning loose stools,diarrhea|nausea
+travellers diarrhea,diarrhea
+feel like vomiting,nausea
+vomiting since night,nausea
+nausea,nausea
+ulti aa rahi hai,nausea
+queasy stomach,nausea
+motion sickness in car,nausea
+throwing up,nausea
+dry cough,cough
+cough that wont stop,cough
+tickly throat cough at night,cough
+khansi,cough
+irritating cough,cough
+coughing a lot,cough
+persistent cough for 3 days,cough
+cold and cough,cold|cough
+common cold,cold
+blocked nose and sore throat,cold
+cold symptoms,cold
+stuffy nose,cold|allergy
+zukam,cold
+flu like symptoms,cold|fever
+sore throat and runny nose,cold
+caught a cold,cold
+wheezing,asthma
+short of breath and wheezing,other
+asthma,asthma
+tight chest and cant breathe properly,other
+breathlessness when climbing stairs,other
+inhaler for asthma,asthma
+throat infection,infection
+ear infection,infection
+sinus infection,infection
+strep throat,infection
+chest infection with fever and cough,infection|fever|cough
+bacterial infection,infection
+high blood sugar,diabetes
+diabetes,diabetes
+sugar is high,diabetes
+type 2 diabetes,diabetes
+blood sugar control,diabetes
+high bp,hypertension
+high blood pressure,hypertension
+bp is high,hypertension
+hypertension,hypertension
+blood pressure 150 over 95,hypertension
+high cholesterol,cholesterol
+cholesterol is high,cholesterol
+ldl high,cholesterol
+low vitamin d,deficiency
+vitamin deficiency,deficiency
+weak bones calcium deficiency,deficiency
+low immunity,deficiency
+feel weak and tired all the time vitamin,deficiency
+dehydrated after diarrhea,dehydration|diarrhea
+very thirsty dehydration,dehydration
+need oral rehydration,dehydration
+depression,other
+feeling anxious all the time,other
+cant sleep at night,other
+insomnia,other
+want to lose weight,other
+birth control,other
+acne on face,other
+panic attacks,other
+quit smoking,other
+hair fall,other
+erectile dysfunction,other
+thyroid problem,other
+urine infection burning,other
+chest pain on left side,other
+pimples,other
+adhd focus,other
+anxiety,other
+dandruff,other
+constipation,other
+burning urination,other

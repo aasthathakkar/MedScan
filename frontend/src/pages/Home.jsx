@@ -36,6 +36,8 @@ function tiltLeave(e) {
 
 export default function Home() {
   const navigate = useNavigate()
+  // The 3D strip is the Dolo 650 sample: open Scan with it loaded, ready to read
+  const tryExample = () => navigate('/scan', { state: { sample: 'dolo' } })
 
   return (
     <div className={s.page}>
@@ -56,15 +58,17 @@ export default function Home() {
             </button>
           </div>
         </div>
-        <div className={s.heroArt}>
-          <Hero3D />
-          <div className={s.floatCard} aria-hidden="true">
-            <span className={s.floatIcon}><Icon name="check" size={16} stroke={2.4} /></span>
-            <div>
-              <div className={s.floatTitle}>Dolo 650 · Valid</div>
-              <div className={s.floatSub}>Expires Mar 2028</div>
-            </div>
-          </div>
+        <div className={s.heroArt} onClick={tryExample} title="Try scanning this strip">
+          <div className={s.artStage}><Hero3D /></div>
+          <button type="button" className={s.floatCard} onClick={e => { e.stopPropagation(); tryExample() }}>
+            <span className={s.floatTop}>
+              <span className={s.floatTag}>Example</span>
+              <span className="status" data-tone="ok">Valid</span>
+            </span>
+            <span className={s.floatTitle}>Dolo 650</span>
+            <span className={s.floatSub}>Paracetamol 650 mg · Expires Mar 2028</span>
+            <span className={s.floatCta}>Try scanning this strip<Icon name="arrow" size={14} stroke={2.4} /></span>
+          </button>
         </div>
       </section>
 

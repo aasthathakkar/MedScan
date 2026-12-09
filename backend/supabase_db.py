@@ -1,5 +1,10 @@
 """
-Supabase data layer — replaces db.py entirely.
+Supabase data layer: auth-scoped history for the web app.
+
+Medicine lookups no longer go through Supabase: the web API and the MCP server
+read the in-repo knowledge base (medscan_core.knowledge), which is faster and
+can't be taken down by a paused database. init_db/get_medicine/all_medicines
+remain for anyone still using the `medicines` table directly.
 
 Uses the SERVICE ROLE key (never exposed to frontend) so backend can
 seed medicines bypassing RLS. All history writes include user_id so
@@ -11,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from supabase import create_client, Client
 from dotenv import load_dotenv
-from seed_data import MEDICINES
+from medscan_core.data_medicines import MEDICINES
 
 load_dotenv()
 

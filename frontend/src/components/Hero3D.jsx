@@ -46,8 +46,12 @@ function buildScene(THREE, el) {
   cx.strokeStyle = 'rgba(80,100,95,.35)'; cx.setLineDash([6, 8]); cx.lineWidth = 2
   ;[256, 512, 768].forEach(x => { cx.beginPath(); cx.moveTo(x, 0); cx.lineTo(x, 482); cx.stroke() })
   cx.beginPath(); cx.moveTo(0, 241); cx.lineTo(1024, 241); cx.stroke()
-  cx.setLineDash([]); cx.fillStyle = '#116A5E'; cx.font = '600 20px "Hanken Grotesk", sans-serif'; cx.textAlign = 'center'
-  for (let i = 0; i < 4; i++) { cx.fillText('PARACETAMOL 650', 128 + i * 256, 34); cx.fillText('EXP 03/2028', 128 + i * 256, 466) }
+  // Same strip as the "Example" card and the Dolo 650 sample on the Scan page
+  cx.setLineDash([]); cx.fillStyle = '#116A5E'; cx.textAlign = 'center'
+  for (let i = 0; i < 4; i++) {
+    cx.font = '700 24px "Hanken Grotesk", sans-serif'; cx.fillText('DOLO 650', 128 + i * 256, 36)
+    cx.font = '600 19px "Hanken Grotesk", sans-serif'; cx.fillText('EXP 03/2028', 128 + i * 256, 466)
+  }
   const tex = new THREE.CanvasTexture(cv)
   tex.colorSpace = THREE.SRGBColorSpace; tex.repeat.set(1 / W, 1 / H); tex.offset.set(0.5, 0.5)
   const stripMat = new THREE.MeshStandardMaterial({ map: tex, metalness: 0.35, roughness: 0.32 })
@@ -84,6 +88,7 @@ function buildScene(THREE, el) {
     const d = new THREE.Mesh(domeGeo, domeMat); d.position.set(x, y, 0.04); d.renderOrder = 2; group.add(d)
     const c = makeCapsule(); c.position.set(x, y, 0.2); c.rotation.x = (Math.random() - 0.5) * 0.3; group.add(c)
   }))
+  group.position.x = -0.35
   scene.add(group)
   const loose1 = makeCapsule(); loose1.scale.setScalar(1.5); loose1.position.set(2.1, 0.95, 0.6); scene.add(loose1)
   const loose2 = makeCapsule(); loose2.scale.setScalar(1.3); loose2.position.set(-2.0, -0.95, 0.9); scene.add(loose2)
@@ -96,7 +101,7 @@ function buildScene(THREE, el) {
   sx.fillStyle = rg; sx.fillRect(0, 0, 128, 128)
   const shadowTex = new THREE.CanvasTexture(scv)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.4), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }))
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = -1.45; scene.add(shadow)
+  shadow.rotation.x = -Math.PI / 2; shadow.position.set(-0.35, -1.3, 0); scene.add(shadow)
 
   // --- pointer parallax, resize, animation
   const m = { x: 0, y: 0, tx: 0, ty: 0 }
@@ -129,8 +134,9 @@ function buildScene(THREE, el) {
     group.rotation.y = -0.3 + Math.sin(t * 0.32) * 0.55 + m.x * 0.4
     group.rotation.x = -0.22 + Math.sin(t * 0.25) * 0.08 + m.y * 0.22
     group.rotation.z = 0.1 + m.x * 0.05
-    group.position.y = Math.sin(t * 0.9) * 0.07
-    shadow.material.opacity = 0.85 - group.position.y * 1.5
+    // Strip sits up and to the left so the 'Example' card has the bottom-right corner
+    group.position.y = 0.22 + Math.sin(t * 0.9) * 0.07
+    shadow.material.opacity = 0.85 - (group.position.y - 0.22) * 1.5
     loose1.rotation.set(t * 0.5, t * 0.35, 0.4); loose1.position.y = 0.95 + Math.sin(t * 1.1) * 0.1
     loose2.rotation.set(-t * 0.4, t * 0.3, -0.3); loose2.position.y = -0.95 + Math.sin(t * 0.8 + 1) * 0.1
     renderer.render(scene, camera)

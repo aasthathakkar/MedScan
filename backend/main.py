@@ -10,6 +10,9 @@ Routes:
   GET    /medicines/{name}  one medicine's full info
   GET    /history           recent symptom checks + scans (private, requires auth)
 
+Medicine logic lives in medscan_core (shared with the MCP server in
+medscan_mcp/). This file only adds HTTP, Supabase auth and per-user history.
+
 Auth:
   Routes that log or return personal data (/symptoms, /scan, /history) require
   a valid Supabase JWT in the Authorization header:
@@ -21,23 +24,24 @@ Run:
 """
 
 import os
-import tempfile
 from typing import List, Optional
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from supabase import create_client
 from dotenv import load_dotenv
 
 import supabase_db as db
-import safety
-import ingredient_data
-from symptom_model import SymptomMatcher
+from medscan_core import DISCLAIMER as CORE_DISCLAIMER, __version__
+from medscan_core import ocr, safety
+from medscan_core import symptoms as symptom_model
+from medscan_core.knowledge import get_kb
 
 load_dotenv()
 
-app = FastAPI(title="Medicine Advisor API", version="2.0.0")
+app = FastAPI(title="Medicine Advisor API", version=__version__)
 
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*").split(",")
 app.add_middleware(
@@ -48,23 +52,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DISCLAIMER = (
-    "Educational prototype, NOT medical advice. This tool does not diagnose "
-    "conditions or prescribe medicine. Always consult a qualified doctor or "
-    "pharmacist before taking any medication."
-)
+DISCLAIMER = CORE_DISCLAIMER
+# Names that .title() would get wrong ("ors" -> "Ors").
+DISPLAY_NAMES = {"ors": "ORS"}
 
-# Seed medicines on startup
-db.init_db()
-
-# Self-heal: train model if pickles are missing
-if not (os.path.exists("model.pkl") and os.path.exists("tfidf.pkl")):
-    print("model.pkl/tfidf.pkl not found -> training now...")
-    import train_model
-    train_model.train_and_save()
+# Self-heal: train the symptom model if it is missing (takes about a second)
+if not (symptom_model.DEFAULT_MODEL_DIR / symptom_model.MODEL_FILE).exists():
+    print("symptom_model.pkl not found -> training now...")
+    import train_symptom_model
+    train_symptom_model.train()
 
 try:
-    matcher = SymptomMatcher()
+    matcher = symptom_model.get_model()
     matcher_error = None
 except FileNotFoundError as exc:
     matcher = None
@@ -96,6 +95,9 @@ def get_user_id(authorization: Optional[str]) -> str:
 #schema
 class SymptomRequest(BaseModel):
     text: str
+    # Medicines the person already has (brands or generics), each judged for these symptoms
+    have: List[str] = []
+    age: Optional[int] = None
 
 
 class CheckRequest(BaseModel):
@@ -111,7 +113,7 @@ def root():
         "status": "ok",
         "service": "Medicine Advisor API",
         "model_loaded": matcher is not None,
-        "medicines_in_db": len(db.all_medicines()),
+        "medicines_in_db": len(get_kb().medicines),
         "disclaimer": DISCLAIMER,
     }
 
@@ -124,20 +126,32 @@ def symptoms(req: SymptomRequest,
 
     user_id = get_user_id(authorization)
 
-    matches = matcher.predict(req.text, top_k=3)
-    enriched = []
-    for m in matches:
-        info = safety.get_info(m["medicine"])
-        enriched.append({
-            "medicine": m["medicine"],
-            "confidence": m["confidence"],
-            "treats": info.get("treats", []),
-            "side_effects": info.get("side_effects", []),
-            "warnings": info.get("warnings", []),
-        })
+    age = req.age if req.age is not None and 0 <= req.age <= 120 else None
+    result = matcher.analyze(req.text, top_k=3, have=req.have[:10], age=age)
+    matches = [{**m, "name": DISPLAY_NAMES.get(m["medicine"], m["medicine"].title())}
+               for m in result["matches"]]
 
-    db.log_symptom_check(user_id, req.text, matches)
-    return {"query": req.text, "matches": enriched, "disclaimer": DISCLAIMER}
+    db.log_symptom_check(user_id, req.text,
+                         [{"medicine": m["medicine"], "confidence": m["confidence"]} for m in matches])
+    note = None
+    urgent = result.get("urgent")
+    if result["abstained"]:
+        if urgent:
+            note = urgent["message"]
+        elif result["reason"] == "out_of_scope":
+            note = "MedScan can't suggest a medicine for this. Please speak to a doctor or pharmacist."
+        elif result["reason"] == "none_suitable":
+            note = ("The usual medicines for this aren't suitable for you here. "
+                    "Please ask a pharmacist what you can take.")
+        else:
+            note = "MedScan isn't sure what this describes. Try other words, or ask a pharmacist."
+    yours = [{**y, "ingredients": [DISPLAY_NAMES.get(i, i) for i in y["ingredients"]]}
+             for y in result.get("your_medicines", [])]
+    return {"query": req.text, "matches": matches, "conditions": result["conditions"],
+            "your_medicines": yours, "notes": result.get("notes", []),
+            "unmatched": result.get("unmatched", []), "excluded": result.get("excluded", []),
+            "certainty": result.get("certainty"),
+            "note": note, "urgent": urgent, "disclaimer": DISCLAIMER}
 
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -152,49 +166,19 @@ async def scan(file: UploadFile = File(...),
 
     user_id = get_user_id(authorization)
 
-    import ocr_engine
-    suffix = os.path.splitext(file.filename or "")[1] or ".png"
-    size = 0
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp_path = tmp.name
-        while True:
-            chunk = await file.read(1024 * 1024)
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
-                tmp.close()
-                os.unlink(tmp_path)
-                raise HTTPException(status_code=413,
-                                    detail="Image too large (max 10 MB).")
-            tmp.write(chunk)
+    data = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        data += chunk
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Image too large (max 10 MB).")
     try:
-        result = ocr_engine.scan_image(tmp_path)
-    finally:
-        os.unlink(tmp_path)
-
-    # Enrich with medicine info — try KB first, then ingredient lookup
-    match_method = result.get("match_method", "none")
-    matched_ingredient = result.get("matched_ingredient")
-
-    if match_method == "ingredient" and matched_ingredient:
-        # Ingredient match — pull info straight from ingredient_data
-        import ingredient_data
-        ing_info = ingredient_data.INGREDIENTS.get(matched_ingredient, {})
-        result["treats"]      = ing_info.get("treats", [])
-        result["side_effects"] = ing_info.get("side_effects", [])
-        result["warnings"]    = ing_info.get("warnings", [])
-        result["min_age"]     = ing_info.get("min_age")
-        result["interactions"] = ing_info.get("interactions", [])
-    else:
-        # KB match or fallback — use safety/supabase lookup as before
-        info = safety.get_info(result.get("medicine_name") or "")
-        result["treats"]      = info.get("treats", [])
-        result["side_effects"] = info.get("side_effects", [])
-        result["warnings"]    = info.get("warnings", [])
-        result["min_age"]     = info.get("min_age")
-        result["interactions"] = info.get("interactions", [])
-
+        # OCR is CPU-bound: run it off the event loop.
+        result = await run_in_threadpool(ocr.scan_image, bytes(data))
+    except ocr.ImageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     result["disclaimer"] = DISCLAIMER
 
     db.log_scan(user_id, result.get("medicine_name"),
@@ -216,15 +200,17 @@ def check(req: CheckRequest):
 
 @app.get("/medicines")
 def list_medicines():
-    meds = db.all_medicines()
+    kb = get_kb()
+    meds = [m.to_dict() for m in kb.search("", limit=len(kb.medicines))]
     return {"count": len(meds), "medicines": meds, "disclaimer": DISCLAIMER}
 
 
 @app.get("/medicines/{name}")
 def get_medicine(name: str):
-    med = db.get_medicine(name)
-    if not med:
+    match = get_kb().resolve(name)
+    if not match:
         raise HTTPException(status_code=404, detail=f"'{name}' not found")
+    med = match.medicine.to_dict()
     med["disclaimer"] = DISCLAIMER
     return med
 

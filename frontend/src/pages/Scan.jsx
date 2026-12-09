@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import api from '../api/client'
 import Icon from '../components/icons'
 import { ErrorAlert, WarnList, TagGroup, StatusBadge, Disclaimer, displayName, describeError } from '../components/UI'
@@ -19,6 +19,13 @@ export default function Scan() {
   const [dragOver, setDragOver] = useState(false)
   const inputRef = useRef(null)
   const urlRef = useRef(null)
+
+  // Arriving from the Home page's example strip: load that sample, ready to scan
+  const location = useLocation()
+  useEffect(() => {
+    const sample = SAMPLES.find(sm => sm.id === location.state?.sample)
+    if (sample) pickSample(sample)
+  }, [])
 
   // Free the preview image when it changes or the page closes
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current) }, [])

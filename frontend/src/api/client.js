@@ -82,6 +82,9 @@ function normalizeSymptoms(data) {
       name:         m.name       || m.medicine || '',
       confidence:   m.confidence ?? 0,
       forCondition: (m.for_conditions || (m.for_condition ? [m.for_condition] : [])).join(' and ') || null,
+      // Which of the person's symptoms it helps with / doesn't (new backend only)
+      covers:       m.covers || [],
+      misses:       m.misses || [],
       lowSignal:    Boolean(m.low_signal),
       rxOnly:       Boolean(m.requires_prescription),
       treats:       m.treats      || [],
@@ -97,6 +100,21 @@ function normalizeSymptoms(data) {
     // Set for emergency symptoms (chest pain, trouble breathing, ...):
     // { flag: 'chest_pain', message: 'Please get medical help now: call 112 ...' }
     urgent: data?.urgent || null,
+    // Medicines the person said they have, each with a verdict:
+    // good_fit | partial | not_for_this | avoid | unknown
+    yourMedicines: (data?.your_medicines || []).map(y => ({
+      name:        y.name,
+      verdict:     y.verdict,
+      fit:         y.fit ?? 0,
+      ingredients: y.ingredients || [],
+      covers:      y.covers || [],
+      misses:      y.misses || [],
+      rxOnly:      Boolean(y.requires_prescription),
+      message:     y.message || '',
+    })),
+    notes:      data?.notes || [],       // e.g. two of your medicines share an ingredient
+    excluded:   data?.excluded || [],    // [{medicine, reason}] left out for age / stomach
+    unmatched:  data?.unmatched || [],   // symptom phrases MedScan couldn't match
     // Older backends (before symptom model v2) send no `conditions` and always
     // return their top 3, including near-zero filler. Symptoms.jsx filters those.
     legacy: !Array.isArray(data?.conditions),
@@ -199,8 +217,15 @@ function normalizeHistory(data) {
 let medicinesPromise = null
 
 const api = {
-  async getSymptoms(text) {
-    const data = await request('POST', '/symptoms', { text })
+  /**
+   * @param text  symptoms in plain words
+   * @param opts  { have: ['Crocin', ...] medicines the person already has, age: number|null }
+   */
+  async getSymptoms(text, { have = [], age = null } = {}) {
+    const body = { text }
+    if (have.length) body.have = have
+    if (age != null) body.age = age
+    const data = await request('POST', '/symptoms', body)
     return normalizeSymptoms(data)
   },
 
