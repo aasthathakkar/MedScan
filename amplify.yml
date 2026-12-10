@@ -14,6 +14,11 @@ applications:
         build:
           commands:
             - npm run build
+            # MedScan is a single-page app: every page is index.html. Give each
+            # route its own copy so links, refreshes and the sign-in callback
+            # (/auth/callback) work without a hosting rewrite rule.
+            - for r in auth auth/callback symptoms scan check medicines history; do mkdir -p "dist/$r" && cp dist/index.html "dist/$r/index.html"; done
+            - cp dist/index.html dist/404.html
       artifacts:
         baseDirectory: dist
         files:
