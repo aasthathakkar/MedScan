@@ -217,13 +217,6 @@ One thing to plan for: EasyOCR pulls in PyTorch, which makes the backend image l
 - OCR depends on the photo. Glare, blur and curved strips can hide the expiry date, and the app says so when it can't read it.
 - The accuracy numbers come from test questions I wrote myself.
 
-## Roadmap
-
-- Deploy on AWS and add the live link.
-- Grow the knowledge base, starting with the medicines people most often carry abroad.
-- Check expiry for the medicines you have straight from the Symptom Checker, without a separate scan.
-- An installable app (PWA), so it works from a phone's home screen.
-
 ## License
 
 Educational project. Not for clinical or commercial use.
