@@ -20,7 +20,7 @@ const VERDICTS = {
   partial:      { text: 'Partly helps',          tone: 'warn' },
   not_for_this: { text: 'Not for these symptoms', tone: 'grey' },
   avoid:        { text: 'Better not now',        tone: 'bad' },
-  unknown:      { text: 'Not in our database',   tone: 'grey' },
+  unknown:      { text: 'Ask a pharmacist',      tone: 'grey' },
 }
 
 function loadKit() {

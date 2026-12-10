@@ -97,7 +97,27 @@
 .name { font-family: var(--font-display); font-weight: 700; font-size: 24px; line-height: 1.2; }
 .nameMuted { font-family: var(--font-display); font-weight: 600; font-size: 24px; line-height: 1.2; color: var(--muted); font-style: italic; }
 .ing { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
-.guess { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.rxBadge { display: inline-block; margin-top: 8px; }
+.summary { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink); }
+
+.advice { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.adviceRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--grey-tint);
+  color: var(--ink);
+}
+.adviceRow svg { flex-shrink: 0; margin-top: 2px; }
+.adviceRow[data-tone="bad"]  { background: var(--bad-tint);  color: var(--bad-ink); font-weight: 600; }
+.adviceRow[data-tone="warn"] { background: var(--warn-tint); color: var(--warn-ink); }
+.adviceRow[data-tone="info"] { background: var(--info-tint); color: var(--info-ink); }
+.adviceRow[data-tone="pri"]  { background: var(--pri-tint);  color: var(--pri-ink); }
+.pharmacy { align-self: flex-start; margin-top: 4px; }
 
 .expiryBox {
   display: flex;

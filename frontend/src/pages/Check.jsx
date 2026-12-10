@@ -200,10 +200,21 @@ export default function Check() {
 function buildResult(data, typed, age) {
   const name = typed
   if (!data.recognized) {
+    if (data.about) {
+      // We know what it is, but not how it mixes with other medicines
+      const notes = data.unrecognized.map(o => `We couldn't find “${o}”, so it wasn't checked.`)
+      if (data.rxOnly) notes.push(`${name.charAt(0).toUpperCase() + name.slice(1)} needs a prescription. Take it only if a doctor prescribed it for you.`)
+      return {
+        verdict: 'unknown',
+        title: "We can't fully check this one",
+        sub: `${data.about.summary} MedScan doesn't have its interaction data, so this isn't a safety all-clear. A pharmacist can check it against everything you take.`,
+        issues: [], notes, warnings: data.warnings, sideEffects: [],
+      }
+    }
     return {
       verdict: 'unknown',
-      title: 'Not in our database',
-      sub: `We can't say whether “${name}” is safe. This is not the same as safe. Please ask a pharmacist.`,
+      title: `We don't know “${name}” yet`,
+      sub: 'Type the ingredient printed on the strip (for example “flunarizine”) instead of the brand, or ask a pharmacist. Not knowing it is not the same as safe.',
       issues: [], notes: [], warnings: [], sideEffects: [],
     }
   }

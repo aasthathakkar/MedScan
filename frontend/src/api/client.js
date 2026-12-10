@@ -128,10 +128,20 @@ function normalizeScan(data) {
     // matched; the ingredients line underneath says what's in it.
     name:         (data.match_method === 'brand_name' && data.matched_text)
                     || data.name || data.medicine_name || null,
-    // "ocr_fallback" = the backend only guessed from the biggest text on the label
-    guessed:      data.match_method === 'ocr_fallback',
+    // Biggest text on the strip, usually the brand ("Sibelium 10 mg")
+    labelName:    data.label_name    || null,
+    // database = full safety data; label = identified from the ingredients
+    // printed on the strip; none = couldn't tell what it is
+    foundBy:      data.identified_from || (data.recognized ? 'database' : 'none'),
     recognized:   data.recognized !== false && Boolean(data.name || data.medicine_name),
     ingredients:  data.ingredients   || [],
+    ingredientDetails: (data.ingredient_details || []).map(d => ({
+      name: d.name, strength: d.strength || null, drugClass: d.class || null,
+    })),
+    likelyUses:   data.likely_uses   || [],
+    summary:      data.summary       || null,
+    schedule:     data.schedule      || null,
+    advice:       (data.advice || []).map(a => (typeof a === 'string' ? { kind: 'check', text: a } : a)),
     expiry:       data.expiry        || null,
     days:         typeof data.days_until_expiry === 'number' ? data.days_until_expiry : null,
     manufactured: data.manufactured  || null,
@@ -165,6 +175,9 @@ function normalizeCheck(data) {
     unrecognized: data?.unrecognized_other_medicines || [],
     minAge:       data?.min_age ?? null,
     rxOnly:       Boolean(data?.requires_prescription),
+    // Not in the full database but a known ingredient: what it is and what it's for
+    about:        data?.about ? { summary: data.about.summary || '', uses: data.about.uses || [] } : null,
+    advice:       data?.advice || '',
   }
 }
 
