@@ -1,8 +1,12 @@
-# Only what Dockerfile.mcp copies is needed; keep the build context small.
+# Only what the Dockerfile copies; keeps the build context small and keeps
+# .env files, tests and eval data out of the image.
 *
+!requirements.txt
 !requirements-mcp.txt
-!requirements-ocr.txt
 !medscan_core
 !medscan_mcp
-!symptom_model.pkl
+!main.py
+!supabase_db.py
+!serve.py
+!train_symptom_model.py
 **/__pycache__
