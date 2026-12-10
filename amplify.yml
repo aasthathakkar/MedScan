@@ -1,5 +1,8 @@
 # AWS Amplify build settings for the website (frontend/).
-# Amplify rebuilds and redeploys on every push to main.
+# Amplify rebuilds and redeploys on every push to main. The newer Amplify
+# console uses the build settings on its own Settings page (root frontend,
+# npm ci, npm run build, output dist); this file matches them and is used by
+# the classic console.
 # Environment variables (set in the Amplify console, not here):
 #   VITE_API_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
 version: 1
@@ -13,12 +16,9 @@ applications:
             - npm ci
         build:
           commands:
+            # also copies index.html to every page address (scripts/spa-fallback.mjs),
+            # so sign-in and refreshes work without a rewrite rule
             - npm run build
-            # MedScan is a single-page app: every page is index.html. Give each
-            # route its own copy so links, refreshes and the sign-in callback
-            # (/auth/callback) work without a hosting rewrite rule.
-            - for r in auth auth/callback symptoms scan check medicines history; do mkdir -p "dist/$r" && cp dist/index.html "dist/$r/index.html"; done
-            - cp dist/index.html dist/404.html
       artifacts:
         baseDirectory: dist
         files:
