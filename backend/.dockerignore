@@ -1,0 +1,8 @@
+# Only what Dockerfile.mcp copies is needed; keep the build context small.
+*
+!requirements-mcp.txt
+!requirements-ocr.txt
+!medscan_core
+!medscan_mcp
+!symptom_model.pkl
+**/__pycache__

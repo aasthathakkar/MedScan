@@ -1,0 +1,4 @@
+# Extra packages for the MCP server (medscan_mcp/), on top of requirements.txt.
+mcp>=2.3,<3
+uvicorn[standard]>=0.30
+httpx>=0.27

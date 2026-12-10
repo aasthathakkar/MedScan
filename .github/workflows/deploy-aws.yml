@@ -1,0 +1,141 @@
+name: Deploy to AWS
+
+# Tests on every push and PR that touches the backend. Deploys the backend
+# (website API + MCP server) to AWS Lambda when it changes on main, or when
+# run by hand from the Actions tab. The frontend deploys itself through AWS
+# Amplify. One-time setup: docs/DEPLOY_AWS.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      with_ocr:
+        description: "Include photo OCR (bigger image, slower cold start)"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "deploy/aws/**"
+      - ".github/workflows/deploy-aws.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "deploy/aws/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-aws-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest tests -q
+
+  # Builds the real Lambda image and calls it over MCP, so Dockerfile problems
+  # show up on the pull request instead of during a deploy.
+  image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build image (with OCR)
+        run: docker build --platform linux/amd64 -f backend/Dockerfile -t medscan-api:ci backend
+      - name: Run container and call it
+        run: |
+          docker run -d --name mcp -p 8080:8080 \
+            -e SUPABASE_URL=https://ci.supabase.co -e SUPABASE_SERVICE_KEY=sb_secret_ci \
+            -e MEDSCAN_API_KEYS="ci:$(printf 'ci-key' | sha256sum | cut -d' ' -f1)" medscan-api:ci
+          for _ in $(seq 1 30); do curl -sf localhost:8080/health && break; sleep 1; done
+          echo
+          # website API half
+          curl -sf localhost:8080/ | tee /tmp/web.json; echo
+          grep -q '"model_loaded":true' /tmp/web.json
+          curl -sf -X POST localhost:8080/check -H 'content-type: application/json' \
+            -d '{"medicine":"Crocin","other_medicines":["Combiflam"]}' | grep -q '"safe":false'
+          # MCP half
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/mcp)" = 401
+          curl -sf -X POST localhost:8080/v1/tools/check_medicine_safety -H "Authorization: Bearer ci-key" \
+            -d '{"medicine":"Combiflam","other_medicines":["Ecosprin"]}' | tee /tmp/out.json
+          grep -q '"safe":false' /tmp/out.json
+          curl -sf -X POST localhost:8080/mcp -H "Authorization: Bearer ci-key" \
+            -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+          echo
+          docker images medscan-api:ci --format 'image size: {{.Size}}'
+      - name: OCR works inside the image
+        run: |
+          docker exec mcp python -c "
+          import io
+          from PIL import Image, ImageDraw, ImageFont
+          from medscan_core import ocr
+          img = Image.new('RGB', (900, 300), 'white'); d = ImageDraw.Draw(img)
+          f = ImageFont.load_default(size=48)
+          d.text((20, 30), 'PARACETAMOL 650', fill='black', font=f)
+          d.text((20, 150), 'EXP 12/2028', fill='black', font=f)
+          b = io.BytesIO(); img.save(b, 'PNG')
+          r = ocr.scan_image(b.getvalue())
+          print(r['raw_text'], r['matched_ingredient'], r['expiry'])
+          assert r['matched_ingredient'] == 'paracetamol', r
+          "
+      - if: always()
+        run: docker logs mcp || true
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # lets the job get short-lived AWS credentials via OIDC
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check setup
+        id: setup
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          KEYS: ${{ secrets.MEDSCAN_API_KEYS }}
+          SB_URL: ${{ secrets.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          missing=""
+          [ -n "$ROLE" ]   || missing="$missing secret:AWS_DEPLOY_ROLE_ARN"
+          [ -n "$KEYS" ]   || missing="$missing secret:MEDSCAN_API_KEYS"
+          [ -n "$SB_URL" ] || missing="$missing secret:SUPABASE_URL"
+          [ -n "$SB_KEY" ] || missing="$missing secret:SUPABASE_SERVICE_KEY"
+          [ -n "$REGION" ] || missing="$missing variable:AWS_REGION"
+          if [ -z "$missing" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          msg="AWS deploy is not set up yet (missing:$missing). See docs/DEPLOY_AWS.md."
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "::error::$msg"; exit 1; fi
+          echo "::warning::$msg Skipping deploy."
+      - if: steps.setup.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build, push and deploy
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          MEDSCAN_API_KEYS: ${{ secrets.MEDSCAN_API_KEYS }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
+          WITH_OCR: ${{ (github.event_name == 'push' || inputs.with_ocr) && '1' || '0' }}
+          RESERVED_CONCURRENCY: ${{ vars.RESERVED_CONCURRENCY }}
+        run: bash deploy/aws/deploy.sh
