@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from . import red_flags
+from .label_reader import describe, lookup
 from .knowledge import get_kb
 from .symptom_data import CONDITION_MEDICINES
 
@@ -301,10 +302,26 @@ class SymptomModel:
             seen.add(name.lower())
             match = kb.resolve(name)
             if match is None:
+                entry = lookup(name)
+                if entry:
+                    # In the ingredient index: say what it is, but don't score it
+                    msg = describe(entry)
+                    msg += (" MedScan can't match it to your symptoms."
+                            + (" It's a prescription medicine: take it only if a doctor "
+                               "prescribed it for you." if entry.prescription_only else
+                               " Ask a pharmacist if it suits your symptoms."))
+                    out.append({"name": name, "known": False, "verdict": "unknown", "fit": 0.0,
+                                "ingredients": [entry.name], "covers": [], "misses": list(found),
+                                "requires_prescription": entry.prescription_only,
+                                "likely_uses": list(entry.uses), "drug_class": entry.drug_class,
+                                "message": msg})
+                    continue
                 out.append({"name": name, "known": False, "verdict": "unknown", "fit": 0.0,
                             "ingredients": [], "covers": [], "misses": list(found),
-                            "message": f"MedScan doesn't know \u201c{name}\u201d yet. Check the "
-                                       "ingredients on the strip, or ask a pharmacist."})
+                            "message": f"MedScan doesn't know \u201c{name}\u201d yet. Type the "
+                                       "ingredient printed on the strip (for example "
+                                       "\u201cflunarizine\u201d) instead of the brand, or ask a "
+                                       "pharmacist."})
                 continue
             ingredients = list(match.all_ingredients)
             for i in ingredients:

@@ -99,15 +99,17 @@ def read_text(data: bytes) -> Tuple[List[str], Optional[str]]:
 def scan_image(data: bytes, reference_date: Optional[date] = None) -> dict:
     """OCR a photo, then identify the medicine and expiry from the text.
 
-    If no known medicine is found, the tallest text block (usually the brand
-    printed largest) is returned as an unverified guess with
-    match_method "ocr_fallback".
+    The tallest text block (usually the brand, printed largest) is returned
+    as `label_name`. When the medicine isn't in the main knowledge base it is
+    also the best name to show ("Sibelium 10 mg", containing flunarizine).
+    If nothing at all is identified, match_method is "ocr_fallback".
     """
     lines, tallest = read_text(data)
     raw = "\n".join(lines)
     result = analyze_label_text(raw, reference_date)
     result["raw_text"] = raw
-    if not result["recognized"] and tallest:
+    result["label_name"] = tallest
+    if not result["identified"] and tallest:
         result["medicine_name"] = tallest
         result["match_method"] = "ocr_fallback"
     return result

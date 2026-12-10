@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional
 
+from .label_reader import describe, lookup
 from .knowledge import Match, Medicine, get_kb, normalize
 
 
@@ -92,6 +93,22 @@ def check(medicine: str,
     }
     if match is None:
         base["unrecognized_other_medicines"] = [o for o in others if kb.resolve(o) is None]
+        entry = lookup(medicine)
+        if entry:
+            # Not in the full database, but we know what the ingredient is
+            base["about"] = {**entry.to_dict(), "summary": describe(entry, with_status=False)}
+            base["requires_prescription"] = entry.prescription_only
+            if entry.caution:
+                base["warnings"] = [entry.caution]
+            base["advice"] = ("MedScan knows what this is but doesn't have its full interaction "
+                              "data, so it can't say it's safe with your other medicines. "
+                              + ("It's a prescription medicine: take it only if a doctor "
+                                 "prescribed it for you. " if entry.prescription_only else "")
+                              + "A pharmacist can check it against everything you take.")
+        else:
+            base["advice"] = ("MedScan doesn't know this medicine. Check the ingredients printed "
+                              "on the strip (\"Each tablet contains...\") and search for those, "
+                              "or ask a pharmacist.")
         return base
 
     meds = _known(match)
