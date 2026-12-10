@@ -65,10 +65,6 @@ So "fever" alone gives Paracetamol about 95%, "fever, headache" gives 96%, and "
 
 **How well it does.** `backend/eval/` has 139 test questions, including Hinglish and out-of-scope ones, split into dev and test halves. The current model gets 97% on the test half and 92% on dev. My first model, trained on a WebMD review scrape, got 58% on the same test half; I've since removed it and the dataset from the repo. The caveat: I wrote both the training phrases and the test questions, so these numbers are a sanity check, not an independent benchmark.
 
-```bash
-cd backend && python eval/evaluate_symptoms.py
-```
-
 ## The medicine database
 
 MedScan works in two layers, and every answer says which one it came from.
@@ -94,12 +90,6 @@ MedScan works in two layers, and every answer says which one it came from.
 | `test_serve.py` | 15 | The combined AWS server: website routes, MCP routes, API keys, CORS |
 | `test_mcp_e2e.py` | 13 | A real MCP client talking to the real server |
 
-```bash
-cd backend
-pip install -r requirements-dev.txt
-python -m pytest
-```
-
 The symptom model is also scored separately on 139 test questions (see above): 97% on the test half (96% in scope, 100% out of scope) and 92% on dev.
 
 ## Privacy and security
@@ -120,6 +110,7 @@ The symptom model is also scored separately on 139 test questions (see above): 9
 - The container holds only the files it needs. Tests, eval data and `.env` files are kept out of it.
 - A new AWS account can run at most 10 copies of the backend at once, and a budget alert emails me if spending starts. Usage logs are kept for 400 days for billing.
 - Dependencies are audited: `pip-audit` finds nothing in the backend. npm reports advisories in React Router 6, but they cover server-side rendering and redirects to addresses taken from outside, and MedScan does neither.
+
 ## Tech stack
 
 | Layer | Technology |
@@ -169,94 +160,6 @@ MedScan/
 └── README.md
 ```
 
-## Running locally
-
-You need Python 3.12 (the version I build and test with, since EasyOCR depends on PyTorch), Node 18 or later, and a free Supabase project.
-
-### Supabase (one time)
-
-In Supabase, open **SQL Editor** and run:
-
-```sql
-create table if not exists symptom_history (
-    id            bigint generated always as identity primary key,
-    user_id       uuid not null references auth.users(id) on delete cascade,
-    query         text not null,
-    top_medicine  text,
-    results       jsonb not null default '[]',
-    created_at    timestamptz not null default now()
-);
-create table if not exists scan_history (
-    id             bigint generated always as identity primary key,
-    user_id        uuid not null references auth.users(id) on delete cascade,
-    medicine_name  text,
-    expiry         text,
-    expiry_status  text,
-    created_at     timestamptz not null default now()
-);
-create index if not exists idx_symptom_history_user on symptom_history(user_id, created_at desc);
-create index if not exists idx_scan_history_user    on scan_history(user_id, created_at desc);
-alter table symptom_history enable row level security;
-alter table scan_history    enable row level security;
-create policy "users can view own symptom history"   on symptom_history for select using (auth.uid() = user_id);
-create policy "users can insert own symptom history" on symptom_history for insert with check (auth.uid() = user_id);
-create policy "users can delete own symptom history" on symptom_history for delete using (auth.uid() = user_id);
-create policy "users can view own scan history"      on scan_history    for select using (auth.uid() = user_id);
-create policy "users can insert own scan history"    on scan_history    for insert with check (auth.uid() = user_id);
-create policy "users can delete own scan history"    on scan_history    for delete using (auth.uid() = user_id);
-```
-
-Then, under **Authentication**:
-
-- turn on the Google provider if you want Google sign-in
-- set **Site URL** to `http://localhost:5173`
-- add `http://localhost:5173/auth/callback` to the redirect URLs
-
-The medicine list no longer comes from Supabase, so an older project with a `medicines` table can keep it. Nothing reads it now.
-
-### Backend
-
-```bash
-python3.12 -m venv venv && source venv/bin/activate
-pip install -r backend/requirements.txt
-```
-
-Create `backend/.env`:
-
-```
-SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_SERVICE_KEY=<secret key, sb_secret_... or the legacy service_role key>
-```
-
-Start it from inside `backend/`:
-
-```bash
-cd backend
-uvicorn main:app --reload --port 8000
-```
-
-The first start prints `symptom_model.pkl not found -> training now...` and takes a few seconds. After that the model loads from the file. If you change `symptom_data.py`, delete `symptom_model.pkl` or run `python train_symptom_model.py` to rebuild it.
-
-### Frontend
-
-```bash
-cd frontend && npm install
-```
-
-Create `frontend/.env`:
-
-```
-VITE_API_URL=http://localhost:8000
-VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-VITE_SUPABASE_ANON_KEY=<publishable key, sb_publishable_... or the legacy anon key>
-```
-
-```bash
-npm run dev
-```
-
-Open http://localhost:5173. Vite only reads `.env` when it starts, so restart it after editing that file. If `VITE_API_URL` is missing in dev, the frontend falls back to a mock API (`api/mock.js`), which is handy for UI work without the backend.
-
 ## API
 
 | Method | Endpoint | Sign-in | What it does |
@@ -280,7 +183,7 @@ MedScan runs on AWS:
 
 The PyTorch that EasyOCR needs makes the image about 1.5 GB, so the container installs the CPU-only build. The first photo scan after a quiet period takes 10 to 20 seconds while the OCR model loads; after that it's quick. Photos are shrunk in the browser before upload, so a 6 MB phone photo goes up as about 0.6 MB.
 
-The full walkthrough, from creating an AWS account to the live links, is in [docs/DEPLOY_AWS.md](docs/DEPLOY_AWS.md).
+My deployment notes are in [docs/DEPLOY_AWS.md](docs/DEPLOY_AWS.md).
 
 ## For AI agents (MCP)
 
